@@ -1,0 +1,163 @@
+openapi: 3.2.0
+info:
+  title: API мобильного приложения «Здоровье+» – записи пациента
+  version: 1.0.0
+  description: Получение пациентом списка своих записей к врачу.
+servers:
+  - url: https://api.example.com/api/v1
+    description: Шлюз клиентов
+security:
+  - bearerAuth: []
+paths:
+  /appointments:
+    get:
+      summary: Список записей пациента
+      description: >-
+        Возвращает записи пациента, которому принадлежит токен.
+        Идентификатор пациента в запросе не передаётся – его берут из токена.
+      operationId: listAppointments
+      tags:
+        - Записи
+      parameters:
+        - name: status
+          in: query
+          description: Фильтр по статусу записи.
+          required: false
+          schema:
+            type: string
+            enum: [upcoming, completed, cancelled]
+            default: upcoming
+        - name: limit
+          in: query
+          description: Сколько записей вернуть за один запрос.
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          description: Сколько записей пропустить от начала списка.
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Список записей
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppointmentList'
+              examples:
+                upcoming:
+                  summary: Предстоящие записи
+                  value:
+                    items:
+                      - id: 3f2b8c1e-5a7d-4e2a-9b1c-0d6e7f8a9b10
+                        status: upcoming
+                        startsAt: '2026-12-20T10:30:00+03:00'
+                        doctor:
+                          id: d-1024
+                          fullName: Иванова Мария Петровна
+                          specialty: Терапевт
+                        labSampling:
+                          startsAt: '2026-12-20T11:15:00+03:00'
+                    pagination:
+                      limit: 20
+                      offset: 0
+                      total: 1
+        '401':
+          description: Токен отсутствует или недействителен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                unauthorized:
+                  value:
+                    code: UNAUTHORIZED
+                    message: Токен отсутствует или недействителен
+        '500':
+          description: Внутренняя ошибка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                internalError:
+                  value:
+                    code: INTERNAL_ERROR
+                    message: Не удалось получить список записей, попробуйте позже
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    AppointmentList:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Appointment'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+    Appointment:
+      type: object
+      required: [id, status, startsAt, doctor]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [upcoming, completed, cancelled]
+        startsAt:
+          type: string
+          format: date-time
+          description: Время приёма у врача.
+        doctor:
+          $ref: '#/components/schemas/Doctor'
+        labSampling:
+          type: object
+          description: Забор биоматериалов, если к записи добавлены анализы.
+          required: [startsAt]
+          properties:
+            startsAt:
+              type: string
+              format: date-time
+    Doctor:
+      type: object
+      required: [id, fullName, specialty]
+      properties:
+        id:
+          type: string
+        fullName:
+          type: string
+        specialty:
+          type: string
+    Pagination:
+      type: object
+      required: [limit, offset, total]
+      properties:
+        limit:
+          type: integer
+        offset:
+          type: integer
+        total:
+          type: integer
+          description: Всего записей с этим фильтром.
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string

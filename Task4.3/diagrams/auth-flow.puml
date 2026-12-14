@@ -1,0 +1,44 @@
+@startuml
+title Вход пациента в МП по номеру телефона
+autonumber
+
+actor "Пациент" as patient
+participant "МП" as app
+participant "Шлюз клиентов" as gw
+participant "Keycloak" as kc
+participant "Провайдер SMS" as sms
+participant "Расписание" as schedule
+
+== Шлюз заранее забирает ключи ==
+gw -> kc : Забрать публичные ключи\n(sync, REST, периодически)
+kc --> gw : Публичные ключи
+
+== Первый вход по SMS ==
+patient -> app : Номер телефона
+app -> gw : Запросить код\n(sync, REST)
+gw -> kc : Запросить код\n(sync, REST)
+kc -> sms : Отправить код\n(sync, REST)
+sms ->> patient : SMS с кодом
+patient -> app : Код из SMS
+app -> gw : Номер и код\n(sync, REST)
+gw -> kc : Номер и код\n(sync, REST)
+kc -> kc : Проверить код
+kc --> gw : JWT (15 мин)\nи refresh-токен (30 дней)
+gw --> app : JWT и refresh-токен
+app -> app : Сохранить refresh-токен\nв Keychain / Keystore\nс доступом по биометрии
+
+== Запрос к API ==
+app -> gw : GET /api/v1/appointments\n(sync, REST,\nAuthorization: Bearer <JWT>)
+gw -> gw : Проверить подпись\nи срок JWT
+gw -> schedule : Предстоящие записи\n(sync, REST, ID пациента из JWT)
+schedule --> gw : Записи
+gw --> app : 200 OK
+
+== Повторный запуск МП, JWT истёк ==
+patient -> app : Face ID / отпечаток
+app -> app : Достать refresh-токен
+app -> gw : Обновить токен\n(sync, REST, refresh-токен)
+gw -> kc : Обновить токен\n(sync, REST)
+kc --> gw : Новый JWT и refresh-токен\n(срок продлён на 30 дней)
+gw --> app : Новый JWT и refresh-токен
+@enduml

@@ -1,0 +1,41 @@
+@startuml
+title Запись к врачу с оплатой анализов: успешный сценарий
+autonumber
+
+actor "Пациент" as patient
+participant "МП" as app
+participant "Шлюз клиентов" as gw
+participant "Оркестратор" as orch
+participant "Расписание" as schedule
+queue "RabbitMQ" as rabbit
+participant "Адаптер 1С" as acl
+participant "1С «Полисы»" as policies
+participant "Платёжный шлюз" as pay
+participant "Сервис уведомлений" as notify
+participant "Провайдер пушей" as push
+
+patient -> app : Врач, время, полис ДМС, карта,\nанализы и время забора; «Записаться»
+app -> gw : Создать запись\n(sync, REST, токен,\nключ идемпотентности)
+gw -> gw : Проверить токен
+gw -> orch : Создать запись\n(sync, gRPC, ключ идемпотентности)
+orch -> orch : Ключ новый – сохранить заявку
+orch --> gw : Заявка принята
+gw --> app : 202 Accepted
+app --> patient : «Заявка принята,\nожидайте подтверждения записи»
+
+orch -> schedule : Забронировать слот врача\nи время забора (sync, REST)
+schedule --> orch : Бронь создана
+orch ->> rabbit : Проверить полис\n(async, at least once)
+rabbit ->> acl : Проверка полиса\n(не больше 45 RPS)
+acl -> policies : Проверка полиса\n(HTTP)
+policies --> acl : Полис действителен
+acl ->> rabbit : Полис действителен
+rabbit ->> orch : Полис действителен
+orch -> pay : Списать оплату за анализы\n(sync, REST)
+pay --> orch : Оплата прошла
+orch ->> rabbit : «Запись подтверждена»\n(async, at least once)
+rabbit ->> notify : Событие
+notify -> push : Отправить пуш
+push ->> app : Пуш «Запись подтверждена»
+app --> patient : Запись подтверждена
+@enduml

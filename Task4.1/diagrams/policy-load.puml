@@ -1,0 +1,32 @@
+@startuml
+' Локальная библиотека C4 – без обращения в интернет
+!RELATIVE_INCLUDE = "."
+!include ../../C4PlantUML/C4_Context.puml
+
+AddElementTag("new", $borderColor="#2E7D32", $borderThickness="4", $legendText="Зелёная рамка – новая система")
+
+hide stereotype
+skinparam wrapWidth 260
+LAYOUT_LEFT_RIGHT()
+
+title Снижение нагрузки на 1С «Полисы»
+
+Person(patient, "Пациент", "Записывается к врачу по ДМС")
+System(mobileApp, "Мобильное приложение", "", $tags="new")
+System(clientGw, "API Gateway клиентов", "Проверка токена, rate limiting", $tags="new")
+System(orchestrator, "Оркестратор записи", "Не вызывает 1С напрямую, кладёт проверку полиса в очередь", $tags="new")
+SystemQueue(rabbit, "RabbitMQ", "Очередь проверок полиса: пики копятся здесь")
+System(policyAcl, "Адаптер 1С (ACL)", "Забирает проверки с постоянной скоростью, не больше 45 RPS; circuit breaker", $tags="new")
+System(policies, "1С «Полисы»", "Падает выше 50 RPS")
+
+Rel(patient, mobileApp, "Записывается")
+Rel(mobileApp, clientGw, "Создать запись", "sync, REST")
+Rel(clientGw, orchestrator, "Создать запись", "sync, gRPC")
+Rel(orchestrator, rabbit, "Проверка полиса", "async, at least once")
+Rel(rabbit, policyAcl, "Проверка полиса, не больше 45 RPS", "async")
+Rel(policyAcl, policies, "Проверка полиса", "HTTP")
+Rel(policyAcl, rabbit, "Результат проверки", "async, at least once")
+Rel(rabbit, orchestrator, "Результат проверки", "async")
+
+SHOW_LEGEND()
+@enduml
