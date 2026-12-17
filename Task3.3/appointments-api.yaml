@@ -1,4 +1,4 @@
-openapi: 3.2.0
+openapi: 3.0.3
 info:
   title: API мобильного приложения «Здоровье+» – записи пациента
   version: 1.0.0
@@ -58,13 +58,17 @@ paths:
                     items:
                       - id: 3f2b8c1e-5a7d-4e2a-9b1c-0d6e7f8a9b10
                         status: upcoming
-                        startsAt: '2026-12-20T10:30:00+03:00'
+                        startsAt: '2026-12-20T07:30:00Z'
                         doctor:
                           id: d-1024
                           fullName: Иванова Мария Петровна
                           specialty: Терапевт
                         labSampling:
-                          startsAt: '2026-12-20T11:15:00+03:00'
+                          startsAt: '2026-12-20T08:15:00Z'
+                        clinic:
+                          id: c-spb-01
+                          city: Санкт-Петербург
+                          address: Невский пр., д. 10
                     pagination:
                       limit: 20
                       offset: 0
@@ -110,7 +114,7 @@ components:
           $ref: '#/components/schemas/Pagination'
     Appointment:
       type: object
-      required: [id, status, startsAt, doctor]
+      required: [id, status, startsAt, doctor, clinic]
       properties:
         id:
           type: string
@@ -121,9 +125,11 @@ components:
         startsAt:
           type: string
           format: date-time
-          description: Время приёма у врача.
+          description: Время приёма у врача в UTC (ISO 8601, суффикс Z).
         doctor:
           $ref: '#/components/schemas/Doctor'
+        clinic:
+          $ref: '#/components/schemas/Clinic'
         labSampling:
           type: object
           description: Забор биоматериалов, если к записи добавлены анализы.
@@ -132,6 +138,19 @@ components:
             startsAt:
               type: string
               format: date-time
+              description: Время забора в UTC (ISO 8601, суффикс Z).
+    Clinic:
+      type: object
+      description: Клиника, в которой проходит приём.
+      required: [id, city, address]
+      properties:
+        id:
+          type: string
+        city:
+          type: string
+          description: Москва, Санкт-Петербург, Екатеринбург или Новосибирск.
+        address:
+          type: string
     Doctor:
       type: object
       required: [id, fullName, specialty]
