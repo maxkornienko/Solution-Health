@@ -1,0 +1,89 @@
+@startuml
+' Локальная библиотека C4 – без обращения в интернет
+!RELATIVE_INCLUDE = "."
+!include ../../C4PlantUML/C4_Context.puml
+
+AddElementTag("new", $borderColor="#2E7D32", $borderThickness="4", $legendText="Зелёная рамка – новая система")
+AddElementTag("changed", $borderColor="#F57C00", $borderThickness="3", $legendText="Оранжевая рамка – существующая, дорабатываем")
+
+hide stereotype
+skinparam wrapWidth 260
+LAYOUT_LEFT_RIGHT()
+
+title Контекстная диаграмма целевой архитектуры «Здоровье+»
+
+' ---------- Люди ----------
+Person(patient, "Пациент", "Записывается, оплачивает, смотрит анализы")
+Person(doctor, "Врач", "Управляет расписанием, смотрит анализы пациентов")
+Person(admin, "Администратор", "")
+Person(labTech, "Лаборант", "Просматривает результаты в LIS")
+Person(manager, "Менеджер по развитию", "Настраивает акции")
+
+' ---------- Каналы ----------
+System(mobileApp, "Мобильное приложение", "Новый канал для пациентов", $tags="new")
+System(portal, "Веб-портал", "Интерфейс для пациентов и персонала; ретраи, идемпотентность", $tags="changed")
+
+' ---------- Шлюзы ----------
+System(clientGw, "API Gateway клиентов", "Проверка токена, rate limiting", $tags="new")
+System(staffGw, "API Gateway персонала", "Врачи, администраторы, лаборанты, менеджеры", $tags="new")
+System(keycloak, "Keycloak", "Сервис авторизации: OAuth2 + OpenID Connect, выдаёт JWT; вход пациентов по SMS, группы и роли персонала", $tags="new")
+
+' ---------- Запись и оплата ----------
+System(orchestrator, "Оркестратор записи", "Запись, оплата и проверка полиса в одном процессе; состояние саги и статусы платежей в своей БД", $tags="new")
+System(schedule, "Расписание", "Слоты, запись пациентов")
+System(policyAcl, "Адаптер 1С (ACL)", "Отделяет 1С от остальных систем; забирает проверки из очереди не быстрее 45 RPS", $tags="new")
+System(policies, "1С «Полисы»", "Проверка полиса ДМС")
+System_Ext(paymentGw, "Платёжный шлюз", "Внешний поставщик")
+
+' ---------- Анализы ----------
+System(lis, "LIS", "Результаты анализов; обработка дубликатов, идентификатор анализа", $tags="changed")
+System(crm, "CRM", "Карточки пациентов и результаты анализов; идемпотентный приём, проверка владельца анализа, событие «анализы готовы» через outbox", $tags="changed")
+
+' ---------- Уведомления ----------
+System(promo, "Сервис акций", "Управление и настройка акций", $tags="new")
+SystemQueue(rabbit, "RabbitMQ", "Канал событий: уведомления, проверка полиса")
+System(notify, "Сервис уведомлений", "Шаблоны, связь пациента с устройством; идемпотентный", $tags="changed")
+System_Ext(providers, "Провайдеры почты, СМС и пушей", "Внешние поставщики")
+
+' ---------- Связи ----------
+Rel(patient, mobileApp, "Записывается, оплачивает, смотрит анализы")
+Rel(patient, portal, "Записывается, оплачивает, смотрит анализы", "HTTPS")
+Rel(doctor, portal, "Управляет расписанием, смотрит анализы", "HTTPS")
+Rel(admin, portal, "Администрирует", "HTTPS")
+Rel(manager, portal, "Настраивает акции", "HTTPS")
+Rel(labTech, staffGw, "Просматривает результаты в LIS", "HTTPS")
+
+Rel(mobileApp, clientGw, "Запросы пациента", "sync, REST")
+Rel(portal, clientGw, "Запросы пациентов", "sync, REST")
+Rel(portal, staffGw, "Запросы персонала", "sync, REST")
+
+Rel(clientGw, orchestrator, "Запись и оплата", "sync, gRPC")
+Rel(clientGw, crm, "Анализы пациента, токен устройства", "sync, REST")
+Rel(clientGw, schedule, "Предстоящие записи пациента", "sync, REST")
+Rel(staffGw, schedule, "Управление расписанием", "sync, REST")
+Rel(staffGw, crm, "Анализы пациентов, синхронизация данных", "sync, REST")
+Rel(staffGw, lis, "Просмотр результатов", "UI / API")
+Rel(staffGw, promo, "Настройка акций", "sync, gRPC")
+Rel(clientGw, keycloak, "Вход по SMS, обновление токена, публичные ключи", "sync, REST")
+Rel(staffGw, keycloak, "Вход персонала, публичные ключи", "sync, REST")
+
+Rel(orchestrator, schedule, "Слоты, запись", "sync, REST")
+Rel(policyAcl, policies, "Проверка полиса", "HTTP")
+Rel(orchestrator, paymentGw, "Оплата", "sync, REST")
+
+Rel(lis, crm, "Результаты анализов, ретраи", "REST")
+
+Rel(orchestrator, rabbit, "Состояние записи, проверка полиса", "async, at least once")
+Rel(crm, rabbit, "Анализы готовы, токен устройства", "async, at least once")
+Rel(promo, rabbit, "Акции", "async, at least once")
+Rel(rabbit, notify, "События", "async")
+Rel(rabbit, policyAcl, "Проверка полиса, не больше 45 RPS", "async, at least once")
+Rel(policyAcl, rabbit, "Результат проверки полиса", "async, at least once")
+Rel(rabbit, orchestrator, "Результат проверки полиса", "async, at least once")
+Rel(notify, providers, "Пуши, СМС, письма")
+Rel(keycloak, providers, "SMS с кодом входа", "sync, REST")
+Rel(providers, mobileApp, "Пуш")
+Rel(providers, patient, "СМС, письмо")
+
+SHOW_LEGEND()
+@enduml
